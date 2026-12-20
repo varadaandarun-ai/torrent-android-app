@@ -1,4 +1,13 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven {
+            setUrl("https://dl.frostwire.com/maven")
+            content { includeGroup("com.frostwire") }
+        }
+    }
+}
 rootProject.name = "TorrentApp"
 include(":app")
