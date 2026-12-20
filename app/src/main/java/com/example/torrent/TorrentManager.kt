@@ -30,14 +30,20 @@ class TorrentManager(context: Context) {
         val ec = error_code()
         val params = add_torrent_params.parse_magnet_uri(uri.trim(), ec)
         if (ec.value() != 0) return false
-        params.save_path(saveDir.absolutePath)
+        params.setSave_path(saveDir.absolutePath)
         session.swig().async_add_torrent(params)
         return true
     }
 
     private fun handles(): List<TorrentHandle> {
         val v = session.swig().get_torrents()
-        return (0 until v.size).map { TorrentHandle(v[it]) }.filter { it.isValid }
+        val n = v.size().toInt()
+        val out = ArrayList<TorrentHandle>(n)
+        for (i in 0 until n) {
+            val h = TorrentHandle(v.get(i))
+            if (h.isValid) out.add(h)
+        }
+        return out
     }
 
     fun list(): List<TorrentItem> = handles().map {
@@ -55,7 +61,7 @@ class TorrentManager(context: Context) {
 
     private fun find(hash: String) = handles().firstOrNull { it.infoHash().toHex() == hash }
 
-    fun pause(hash: String) = find(hash)?.pause()
-    fun resume(hash: String) = find(hash)?.resume()
+    fun pause(hash: String) { find(hash)?.pause() }
+    fun resume(hash: String) { find(hash)?.resume() }
     fun remove(hash: String) { find(hash)?.let { session.remove(it) } }
 }
