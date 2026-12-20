@@ -1,8 +1,12 @@
 package com.example.torrent
 
+import android.content.Context
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -21,7 +26,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         manager = TorrentManager(this).also { it.start() }
-        val incoming = intent?.data?.toString()
+        val incoming: Uri? = intent?.data
         setContent { MaterialTheme { Screen(manager, incoming) } }
     }
 
@@ -31,14 +36,40 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Handles magnet: links and content/file URIs pointing at .torrent or magnet text files. */
+fun importUri(ctx: Context, manager: TorrentManager, uri: Uri): Boolean {
+    return try {
+        if (uri.scheme == "magnet") {
+            manager.addMagnet(uri.toString())
+        } else {
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes == null || bytes.size > 5_000_000) false
+            else manager.addFromBytes(bytes, ctx.cacheDir)
+        }
+    } catch (e: Exception) {
+        false
+    }
+}
+
 @Composable
-fun Screen(manager: TorrentManager, initialMagnet: String?) {
-    var input by remember { mutableStateOf(initialMagnet ?: "") }
+fun Screen(manager: TorrentManager, initialUri: Uri?) {
+    val ctx = LocalContext.current
+    var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var items by remember { mutableStateOf(emptyList<TorrentItem>()) }
 
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val ok = importUri(ctx, manager, uri)
+            error = if (ok) null else "Couldn't read that file. Pick a .torrent or a text file with a magnet link."
+        }
+    }
+
     LaunchedEffect(Unit) {
-        if (!initialMagnet.isNullOrBlank()) manager.addMagnet(initialMagnet)
+        if (initialUri != null) {
+            val ok = importUri(ctx, manager, initialUri)
+            if (!ok) error = "Couldn't open that torrent."
+        }
         while (true) {
             items = withContext(Dispatchers.IO) { manager.list() }
             delay(1000)
@@ -54,12 +85,18 @@ fun Screen(manager: TorrentManager, initialMagnet: String?) {
             supportingText = { error?.let { Text(it) } },
             modifier = Modifier.fillMaxWidth()
         )
-        Button(
-            onClick = {
-                if (manager.addMagnet(input)) input = "" else error = "Invalid magnet link"
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Add download") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    if (manager.addMagnet(input)) input = "" else error = "Invalid magnet link"
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("Add magnet") }
+            OutlinedButton(
+                onClick = { picker.launch(arrayOf("*/*")) },
+                modifier = Modifier.weight(1f)
+            ) { Text("Choose file") }
+        }
         Spacer(Modifier.height(12.dp))
         Text("Saving to: ${manager.saveDir.absolutePath}", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(8.dp))
